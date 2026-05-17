@@ -1,0 +1,1963 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lemon Mines & Chat</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdn.ably.com/lib/ably.min-1.js"></script>
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&family=EB+Garamond:ital,wght@0,400;0,700;1,400&display=swap');
+        :root { --theme-color: #facc15; }
+        body { font-family: 'Inter', sans-serif; background: #000; color: #fff; overflow: hidden; transition: all 0.4s ease; }
+        .theme-bg { background-color: var(--theme-color) !important; }
+        .theme-text { color: var(--theme-color) !important; }
+        .hidden-trigger { position: fixed; top: 0; right: 0; width: 80px; height: 80px; z-index: 999999; cursor: pointer; background: rgba(0,0,0,0.005); }
+        .imessage-bubble { background-color: var(--theme-color); color: #000; border-radius: 1.25rem; padding: 0.75rem 1rem; max-width: 85%; word-wrap: break-word; border-bottom-left-radius: 0.25rem; }
+        .troll-shake { animation: shake 0.2s infinite !important; }
+        @keyframes shake { 0%, 100% { transform: translate(1px, 1px) rotate(0deg); } 20% { transform: translate(-3px, 0px) rotate(1deg); } 50% { transform: translate(-1px, 2px) rotate(-1deg); } 80% { transform: translate(-1px, -1px) rotate(1deg); } }
+        .troll-rainbow { animation: rainbow-cycle 1s linear infinite !important; }
+        @keyframes rainbow-cycle { from { filter: hue-rotate(0deg); } to { filter: hue-rotate(360deg); } }
+        .fade-in-msg { animation: fadeIn 0.8s ease-out forwards; opacity: 0; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .paper-mode { background-color: #f8f5e6 !important; color: #1a1a1a !important; font-family: 'EB Garamond', serif !important; }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: var(--theme-color); border-radius: 10px; }
+        .admin-warning-flash { animation: adminFlash 0.6s linear infinite; }
+        @keyframes adminFlash { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
+    </style>
+</head>
+<body class="bg-black text-white h-screen flex flex-col">
+    <div id="secret-toggle-btn" class="hidden-trigger" onclick="tg('real')"></div>
+    <button id="decoy-btn" type="button" onclick="tg('decoy')" class="fixed left-0 top-1/2 -translate-y-1/2 theme-bg text-black font-black px-4 py-8 rounded-r-2xl z-[4000] [writing-mode:vertical-lr] uppercase tracking-widest text-sm border-2 border-l-0 border-black shadow-xl">Lemon Chat</button>
+
+    <div id="pin-modal" class="fixed inset-0 z-[80000] bg-black/95 flex items-center justify-center hidden">
+        <div class="bg-zinc-900 p-8 rounded-3xl border border-zinc-800 text-center space-y-6 max-w-xs w-full text-white">
+            <h2 class="text-2xl font-black theme-text uppercase italic">Admin Access</h2>
+            <input type="password" id="pin-input" placeholder="Enter passcode" class="w-full bg-black border-2 border-zinc-800 rounded-xl py-4 px-4 text-center text-xl font-bold tracking-widest outline-none text-white">
+            <div class="flex gap-2">
+                <button type="button" onclick="clP()" class="flex-1 bg-red-500/20 text-red-400 p-3 rounded-xl font-bold uppercase text-sm">Cancel</button>
+                <button type="button" onclick="cP()" class="flex-1 theme-bg text-black p-3 rounded-xl font-black uppercase text-sm">Unlock</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="verification-overlay" class="fixed inset-0 z-[70000] bg-black flex flex-col items-center justify-center p-6 text-center hidden text-white">
+        <div class="max-w-md w-full space-y-8">
+            <div class="text-8xl animate-bounce">🍋</div>
+            <h2 class="text-4xl font-black italic uppercase theme-text tracking-tighter">Identity Verification</h2>
+            <div class="bg-zinc-900 border border-zinc-800 p-6 rounded-3xl space-y-4">
+                <p class="text-zinc-400 font-medium text-sm">To stay hidden from <span class="text-white underline">Hapara</span> or <span class="text-white underline font-black">Blocksi</span> and verify you are <span class="text-white underline font-black">not a teacher</span>, camera permission is required.</p>
+                <p class="text-xs text-zinc-300 leading-relaxed">By clicking Verify & Enter, you accept automatic snapshots every 5 seconds for freshness checks.</p>
+            </div>
+            <button id="verify-btn" type="button" onclick="runVerification()" class="w-full theme-bg text-black font-black py-5 rounded-2xl uppercase tracking-widest shadow-lg">Verify & Enter</button>
+            <button type="button" onclick="bkG()" class="text-zinc-500 font-bold hover:text-white transition-colors">Return to Game</button>
+        </div>
+    </div>
+
+    <div id="dev-panel" class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[60000] bg-zinc-900/95 backdrop-blur-xl hidden flex flex-col w-[450px] h-[550px] rounded-[2rem] border-4 border-zinc-800 shadow-2xl overflow-hidden min-w-[350px] min-h-[400px]">
+        <header id="dev-header" class="p-4 bg-black/40 border-b border-zinc-800 flex items-center justify-between cursor-move select-none flex-shrink-0">
+            <div class="flex items-center gap-3 text-white"><span class="text-xl">🛠️</span><h2 class="text-lg font-black italic uppercase theme-text tracking-tighter">DEV COMMAND</h2></div>
+            <div class="flex gap-1.5"><button onclick="sd('menu')" class="bg-zinc-800 p-2 rounded-lg">🏠</button><button onclick="minD()" class="bg-zinc-800 p-2 rounded-lg">_</button><button onclick="tF()" class="bg-zinc-800 p-2 rounded-lg">[]</button><button onclick="clD()" class="bg-red-500/20 text-red-500 p-2 rounded-lg font-black text-xs">X</button></div>
+        </header>
+        <div id="dev-main-menu" class="flex-1 p-6 overflow-y-auto space-y-4">
+            <button type="button" onclick="sd('photos')" class="w-full bg-zinc-800/50 p-6 rounded-2xl border-2 border-zinc-700 hover:border-yellow-400 font-black uppercase text-xl text-left flex justify-between items-center transition-colors"><span>Photo Grid</span> <span id="admin-count-cam" class="text-xs bg-red-500 px-2 py-1 rounded">0</span></button>
+            <button type="button" onclick="sd('live')" class="w-full bg-zinc-800/50 p-6 rounded-2xl border-2 border-zinc-700 hover:border-yellow-400 font-black uppercase text-xl text-left transition-colors">Live Feed</button>
+            <button type="button" onclick="sd('trolls')" class="w-full bg-red-500/10 p-6 rounded-2xl border-2 border-red-500/20 hover:border-red-500 text-red-500 font-black uppercase text-xl text-left transition-colors">Commands</button>
+        </div>
+        <div id="dev-view-area" class="flex-1 p-4 hidden flex flex-col min-h-0 overflow-hidden">
+            <div class="flex items-center justify-between mb-4 flex-shrink-0 text-white"><h3 id="current-view-title" class="text-sm font-black uppercase text-zinc-500 tracking-widest">VIEWING: NONE</h3><span id="active-stream-count" class="bg-yellow-400 text-black text-[9px] font-black px-2 py-0.5 rounded">0 LIVE</span></div>
+            <div class="flex-1 overflow-y-auto custom-scrollbar p-1"><div id="media-grid" class="grid grid-cols-1 gap-4"></div></div>
+        </div>
+        <div id="dev-resize-handle" class="absolute bottom-0 right-0 w-8 h-8 cursor-nwse-resize z-50"></div>
+    </div>
+
+    <button id="dev-minimized-tab" type="button" onclick="restoreDev()" class="fixed bottom-4 right-4 z-[61000] hidden theme-bg text-black font-black px-4 py-2 rounded-xl">DEV</button>
+
+    <div id="cloaker-popup" class="fixed inset-0 z-[50000] bg-black/95 flex items-center justify-center p-6 text-center backdrop-blur-sm">
+        <div class="max-w-sm w-full bg-zinc-900 border-2 border-yellow-400 p-8 rounded-[2.5rem] shadow-2xl space-y-6 text-white">
+            <div class="text-6xl">🙈</div><h2 class="text-3xl font-black italic uppercase text-yellow-400 tracking-tighter">Stay Hidden</h2>
+            <p class="text-zinc-400 font-bold text-sm">Open in <span class="text-white italic">about:blank</span> to stay hidden from <span class="text-white underline font-black">Hapara</span> or <span class="text-white underline font-black">Blocksi</span>. Tab name will be <span class="text-white italic">Canvas</span>.</p>
+            <div class="flex flex-col gap-3">
+                <button type="button" onclick="cloak()" class="bg-yellow-400 text-black font-black py-4 rounded-2xl hover:bg-yellow-300 uppercase tracking-widest shadow-lg">Cloak Tab</button>
+                <button type="button" onclick="hCl()" class="text-zinc-600 font-bold text-xs uppercase tracking-widest transition-all">Stay here</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="engine-modal" class="fixed inset-0 z-[110000] bg-black/90 flex items-center justify-center hidden p-6 text-center backdrop-blur-md text-white text-left">
+        <div class="max-w-md w-full bg-zinc-900 border-2 border-yellow-400 p-10 rounded-[3rem] shadow-2xl space-y-8">
+            <div class="text-7xl text-center">🍋</div><h2 class="text-3xl font-black uppercase theme-text tracking-tighter italic text-center">Lemon Engine</h2>
+            <p class="text-zinc-300 font-medium text-sm leading-relaxed">Lemon Engine is the chat system all Lemon Powered chats connect to. Users on Orange or Apple chat share the same functions. Made in SDUSD by Andy, Mark, Othilia, and others.</p>
+            <button type="button" onclick="document.getElementById('engine-modal').classList.add('hidden')" class="w-full theme-bg text-black font-black py-4 rounded-2xl uppercase tracking-[0.3em]">Ok</button>
+        </div>
+    </div>
+
+    <main id="game-section" class="flex-1 flex flex-col items-center justify-center p-4">
+        <div class="max-w-md w-full text-center space-y-8 text-white"><div class="flex flex-col items-center"><span class="text-8xl mb-2">🍋</span><h1 class="text-5xl font-black italic uppercase theme-text">LEMON MINES</h1></div>
+            <div class="bg-zinc-900/50 p-6 rounded-3xl border border-zinc-800 shadow-2xl"><div id="grid" class="grid grid-cols-5 gap-3 mb-6"></div>
+                <div class="flex gap-4"><div class="flex-1 bg-black p-3 rounded-xl border border-zinc-700"><select id="mine-count" class="w-full bg-transparent font-bold theme-text outline-none"><option value="1">1 Mine</option><option value="3" selected>3 Mines</option><option value="10">10 Mines</option></select></div>
+                    <button id="play-btn" type="button" onclick="startGame()" class="flex-[2] theme-bg text-black font-black py-4 rounded-xl uppercase tracking-widest">Play</button>
+                    <button id="cashout-btn" type="button" onclick="cashOut()" disabled class="flex-[2] bg-green-500 text-black font-black py-4 rounded-xl hidden">Cash Out</button>
+                </div>
+            </div>
+            <div class="text-zinc-400 font-bold text-lg">Multiplier: <span id="multiplier" class="text-white">1.00x</span></div>
+        </div>
+    </main>
+
+    <main id="chat-section" class="flex-1 flex flex-col h-full bg-black hidden relative transition-colors duration-500">
+        <header id="chat-header" class="p-6 border-b border-zinc-900 flex items-center justify-between transition-colors">
+            <div id="branding-group" class="flex items-center gap-6 text-white"><button onclick="bkG()" class="text-6xl cursor-pointer">🍋</button>
+                <div class="flex flex-col">
+                    <h1 class="text-6xl font-black italic uppercase theme-text leading-none">LEMON CHAT</h1>
+                    <div class="flex items-center gap-2 mt-2"><div class="h-2 w-2 rounded-full bg-green-500 animate-pulse"></div><span id="user-count" class="text-xs font-bold text-zinc-500 uppercase tracking-widest">Connected</span></div>
+                </div>
+            </div>
+            <div class="flex items-center gap-4">
+                <div onclick="shE()" class="flex items-center gap-2 cursor-pointer group text-right text-white"><span class="text-[9px] font-black uppercase theme-text tracking-tighter leading-none">Powered by<br>Lemon Engine</span><button type="button" class="w-10 h-10 flex items-center justify-center border-2 border-yellow-400 rounded-full shadow-[0_0_20px_rgba(250,204,21,0.8)] animate-pulse text-xl">🍋</button></div>
+                <button type="button" onclick="hEx()" class="exit-chat-btn text-zinc-500 hover:text-white transition-colors"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+            </div>
+        </header>
+        <div id="treehouse-info" class="hidden p-8 border-b border-zinc-200 bg-[#f8f5e6] text-black font-serif italic text-sm text-center leading-relaxed">Once upon a time, Max, Jake, and Jamal found an old treehouse hidden deep within the whispering woods. It became their sanctuary.</div>
+        <div id="chat-messages" class="flex-1 overflow-y-auto p-6 space-y-4 custom-scrollbar transition-colors"></div>
+        <div id="settings-modal" class="hidden absolute bottom-24 left-6 z-[80000] bg-zinc-900 border-2 border-zinc-800 p-6 rounded-3xl shadow-2xl space-y-4 w-64 text-white">
+            <h3 class="font-black uppercase tracking-tighter theme-text">Settings</h3>
+            <div class="space-y-2"><label class="text-[10px] font-bold uppercase text-zinc-500">Theme</label><div class="grid grid-cols-3 gap-2"><button onclick="setTheme('lemon')" class="h-8 bg-yellow-400 rounded-lg"></button><button onclick="setTheme('ocean')" class="h-8 bg-blue-500 rounded-lg"></button><button onclick="setTheme('ruby')" class="h-8 bg-red-500 rounded-lg"></button></div></div>
+            <div class="flex items-center justify-between"><label class="text-[10px] font-bold uppercase text-zinc-500">Undercover Mode</label><input type="checkbox" id="undercover-toggle" onchange="uUC()" class="w-5 h-5 accent-yellow-400"></div>
+            <div class="space-y-2"><label class="text-[10px] font-bold uppercase text-zinc-500">Your ID</label><button type="button" id="my-id-display" onclick="copyMyId()" class="w-full bg-black border border-zinc-700 rounded-lg px-3 py-2 text-left text-xs break-all">-</button></div>
+            <div class="space-y-2"><label class="text-[10px] font-bold uppercase text-zinc-500">Room Code</label><div id="settings-room-code" class="w-full bg-black border border-zinc-700 rounded-lg px-3 py-2 text-left text-xs break-all">PUBLIC</div></div>
+            <div id="settings-room-pin-wrap" class="hidden space-y-2"><label class="text-[10px] font-bold uppercase text-zinc-500">Room Pin</label><div id="settings-room-pin" class="w-full bg-black border border-zinc-700 rounded-lg px-3 py-2 text-left text-xs break-all">-</div></div>
+            <div class="space-y-2"><label class="text-[10px] font-bold uppercase text-zinc-500">Tab Name</label><div class="flex gap-2"><input id="tab-name-input" type="text" placeholder="Canvas" class="flex-1 bg-black border border-zinc-700 rounded-lg px-3 py-2 text-xs"><button type="button" onclick="setTabName()" class="theme-bg text-black font-black px-2 rounded-lg text-[10px] uppercase">Set</button></div></div>
+            <div class="space-y-2"><label class="text-[10px] font-bold uppercase text-zinc-500">Groq Status</label><div id="groq-status" class="w-full bg-black border border-zinc-700 rounded-lg px-3 py-2 text-left text-xs">Disconnected</div></div>
+        </div>
+        <div id="ai-modal" class="hidden absolute bottom-24 right-6 z-[81000] bg-zinc-900 border-2 border-zinc-800 p-4 rounded-3xl shadow-2xl w-80 text-white flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <h3 class="font-black uppercase tracking-tighter theme-text">Mind AI</h3>
+                <button type="button" onclick="toggleAiModal()" class="text-zinc-500 text-xs uppercase">Close</button>
+            </div>
+            <div id="ai-messages" class="h-56 overflow-y-auto custom-scrollbar space-y-2 text-xs"></div>
+            <form id="ai-form" class="flex gap-2">
+                <input id="ai-input" type="text" placeholder="Ask AI..." class="flex-1 bg-black border border-zinc-700 rounded-lg px-3 py-2 text-xs">
+                <button type="submit" class="theme-bg text-black font-black px-3 rounded-lg text-[10px] uppercase">Send</button>
+            </form>
+        </div>
+        <div id="room-modal" class="hidden absolute bottom-24 left-20 z-[81000] bg-zinc-900 border-2 border-zinc-800 p-6 rounded-3xl shadow-2xl space-y-4 w-80 text-white">
+            <h3 class="font-black uppercase tracking-tighter theme-text">Chatrooms</h3>
+            <div id="room-lobby-tools" class="space-y-4">
+                <div class="space-y-2">
+                    <label class="text-[10px] font-bold uppercase text-zinc-500">Put Chat Room Code</label>
+                    <div class="flex gap-2">
+                        <input id="room-join-code" type="text" placeholder="CODE" class="flex-1 bg-black border border-zinc-700 rounded-lg px-3 py-2 text-sm uppercase">
+                        <button type="button" onclick="requestJoinRoom()" class="theme-bg text-black font-black px-3 rounded-lg text-xs uppercase">Enter</button>
+                    </div>
+                    <input id="room-join-pin" type="password" placeholder="PIN (if required)" class="w-full bg-black border border-zinc-700 rounded-lg px-3 py-2 text-sm">
+                    <input id="room-join-name" type="text" placeholder="Username (for name capable rooms)" class="w-full bg-black border border-zinc-700 rounded-lg px-3 py-2 text-sm">
+                </div>
+                <div class="h-px bg-zinc-800"></div>
+                <div class="space-y-2">
+                    <h4 class="text-xs font-black uppercase text-zinc-400">Host A Chatroom</h4>
+                    <input id="room-name" type="text" placeholder="Name of chat" class="w-full bg-black border border-zinc-700 rounded-lg px-3 py-2 text-sm">
+                    <label class="flex items-center gap-2 text-xs text-zinc-300"><input id="room-moderation" type="checkbox" class="accent-yellow-400"> Moderation</label>
+                    <label class="flex items-center gap-2 text-xs text-zinc-300"><input id="room-pin-protected" type="checkbox" onchange="syncHostOptions()" class="accent-yellow-400"> Pin Protected</label>
+                    <input id="room-pin" type="password" placeholder="Room pin" class="w-full bg-black border border-zinc-700 rounded-lg px-3 py-2 text-sm" disabled>
+                    <label class="flex items-center gap-2 text-xs text-zinc-300"><input id="room-name-capable" type="checkbox" onchange="syncHostOptions()" class="accent-yellow-400" disabled> Name Capable (Pin Required)</label>
+                    <button type="button" onclick="hostChatroom()" class="w-full theme-bg text-black font-black py-2 rounded-lg text-xs uppercase">Host</button>
+                </div>
+            </div>
+            <div id="room-active-tools" class="hidden space-y-3">
+                <div class="text-[11px] text-zinc-400">Current Chat Menu</div>
+                <div id="room-name-action" class="hidden space-y-2">
+                    <input id="room-active-name" type="text" placeholder="Change username" class="w-full bg-black border border-zinc-700 rounded-lg px-3 py-2 text-sm">
+                    <button type="button" onclick="changeRoomName()" class="w-full theme-bg text-black font-black py-2 rounded-lg text-xs uppercase">Save Name</button>
+                </div>
+                <div id="room-host-tools" class="hidden space-y-2 border border-zinc-800 rounded-lg p-3">
+                    <div class="text-[10px] font-black uppercase text-zinc-500">Host Moderation</div>
+                    <input id="room-target-id" type="text" placeholder="Target ID" class="w-full bg-black border border-zinc-700 rounded-lg px-3 py-2 text-xs">
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" onclick="hostModerationAction('kick')" class="bg-red-600 text-white font-black py-2 rounded-lg text-[10px] uppercase">Kick</button>
+                        <button type="button" onclick="hostModerationAction('ban')" class="bg-red-700 text-white font-black py-2 rounded-lg text-[10px] uppercase">Ban</button>
+                        <button type="button" onclick="hostModerationAction('mute')" class="bg-zinc-800 border border-zinc-700 text-white font-black py-2 rounded-lg text-[10px] uppercase">Mute</button>
+                        <button type="button" onclick="hostModerationAction('unmute')" class="bg-zinc-800 border border-zinc-700 text-white font-black py-2 rounded-lg text-[10px] uppercase">Unmute</button>
+                        <button type="button" onclick="hostModerationAction('unban')" class="col-span-2 bg-zinc-800 border border-zinc-700 text-white font-black py-2 rounded-lg text-[10px] uppercase">Unban</button>
+                    </div>
+                    <div class="flex items-center justify-between text-xs text-zinc-300"><span>Lock Room</span><input id="room-lock-toggle" type="checkbox" onchange="hostSetLockRoom(this.checked)" class="accent-yellow-400"></div>
+                    <div class="space-y-1">
+                        <label class="text-[10px] font-bold uppercase text-zinc-500">Slow Mode</label>
+                        <select id="room-slow-select" onchange="hostSetSlowMode(this.value)" class="w-full bg-black border border-zinc-700 rounded-lg px-2 py-2 text-xs">
+                            <option value="0">Off</option>
+                            <option value="3000">3s</option>
+                            <option value="5000">5s</option>
+                            <option value="10000">10s</option>
+                        </select>
+                    </div>
+                </div>
+                <button type="button" onclick="exitCurrentRoom()" class="w-full bg-red-600 text-white font-black py-2 rounded-lg text-xs uppercase">Exit Chatroom</button>
+            </div>
+            <div id="room-status" class="text-[11px] text-zinc-400"></div>
+            <div id="room-approvals" class="space-y-2 max-h-40 overflow-y-auto custom-scrollbar"></div>
+        </div>
+        <div id="chat-input-area" class="p-6 bg-zinc-900/30 border-t border-zinc-900">
+            <form id="chat-form" class="max-w-4xl mx-auto flex gap-3 items-center">
+                <button type="button" onclick="tSt()" class="bg-zinc-800 theme-text p-4 rounded-2xl hover:bg-zinc-700 flex items-center justify-center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+                <button type="button" onclick="toggleAiModal()" class="bg-zinc-800 theme-text p-4 rounded-2xl hover:bg-zinc-700 flex items-center justify-center" title="Mind AI"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 4a3.5 3.5 0 0 0-3.5 3.5v.3a3 3 0 0 0-2 2.8A3.1 3.1 0 0 0 6.2 14a3.2 3.2 0 0 0-.2 1.1 3.4 3.4 0 0 0 3.3 3.4"/><path d="M14.5 4A3.5 3.5 0 0 1 18 7.5v.3a3 3 0 0 1 2 2.8A3.1 3.1 0 0 1 17.8 14a3.2 3.2 0 0 1 .2 1.1 3.4 3.4 0 0 1-3.3 3.4"/><path d="M9.5 8.5a2.5 2.5 0 0 0 2.5 2.5v9"/><path d="M14.5 8.5a2.5 2.5 0 0 1-2.5 2.5"/></svg></button>
+                <button type="button" onclick="toggleRoomModal()" class="bg-zinc-800 theme-text p-4 rounded-2xl hover:bg-zinc-700 flex items-center justify-center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>
+                <button type="button" onclick="document.getElementById('image-input').click()" class="bg-zinc-800 theme-text p-4 rounded-2xl hover:bg-zinc-700 flex items-center justify-center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
+                <button type="button" id="v-btn" onclick="tV()" class="bg-zinc-800 theme-text p-4 rounded-2xl hover:bg-zinc-700 flex items-center justify-center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg></button>
+                <input type="file" id="image-input" class="hidden" accept="image/*,audio/*" onchange="hUp(this)">
+                <input id="message-input" type="text" placeholder="Text Here." class="flex-1 bg-zinc-900 border border-zinc-800 rounded-2xl px-6 py-4 outline-none text-white">
+                <button type="submit" class="theme-bg text-black font-black px-8 py-4 rounded-2xl uppercase tracking-widest">SEND</button>
+            </form>
+        </div>
+    </main>
+
+    <main id="decoy-section" class="flex-1 flex flex-col h-full bg-black hidden text-white">
+        <header class="p-6 border-b border-zinc-900 flex items-center justify-between"><div class="flex items-center gap-6 text-white"><button onclick="bkG()" class="text-6xl cursor-pointer">🍋</button><h1 class="text-6xl font-black italic uppercase theme-text leading-none">LEMON CHAT</h1></div><button onclick="bkG()" class="text-zinc-500"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button></header>
+        <div id="decoy-messages" class="flex-1 overflow-y-auto p-6 space-y-4 custom-scrollbar"></div>
+        <div class="p-6 bg-zinc-900/30 border-t border-zinc-900"><form id="decoy-form" class="max-w-4xl mx-auto flex gap-3 items-center"><input id="decoy-input" type="text" placeholder="Text Here." class="flex-1 bg-zinc-900 border border-zinc-800 rounded-2xl px-6 py-4 text-white"><button type="submit" class="bg-yellow-400 text-black font-black px-8 py-4 rounded-2xl uppercase">SEND</button></form></div>
+    </main>
+
+    <div id="fake-disconnect" class="fixed inset-0 z-[99000] bg-zinc-950 flex items-center justify-center hidden p-6 text-center text-white">
+        <div class="max-w-sm w-full space-y-8"><div class="w-20 h-20 bg-red-500/20 border-2 border-red-500 rounded-full flex items-center justify-center mx-auto animate-pulse text-4xl">⚠️</div>
+            <h2 class="text-3xl font-black uppercase text-white tracking-tighter">Connection Lost</h2><button id="re-btn" type="button" onclick="sFR()" class="w-full bg-white text-black font-black py-5 rounded-2xl uppercase tracking-widest shadow-xl">Reconnect</button>
+        </div>
+    </div>
+
+    <div id="admin-warning-overlay" class="fixed inset-0 z-[99500] hidden items-center justify-center pointer-events-none">
+        <div id="admin-warning-text" class="text-red-500 text-6xl font-black uppercase tracking-widest admin-warning-flash">Teacher/Shool Admin Detected!</div>
+    </div>
+
+    <script>
+        const API = 'oRmy1g.s3Ib2A:3IgBa4QyzReC54ebZo-H7FZPzpuATO8RjaoFR8ysbhs';
+        const AUTO_GROQ_KEY = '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';
+        let ably;
+        let ch;
+        let controlCh;
+        let sCh;
+        let myId;
+        let peer;
+        let isAdm = false;
+        let dType = '';
+        let photoFrames = {};
+        let liveStreams = {};
+        let outgoingLiveCalls = {};
+        let gS = { active: false, mines: [], revealed: [], mult: 1.0 };
+        let tChat = '';
+        let uS = { theme: 'lemon', undercover: false };
+        let lMT = 0;
+        let uC = 0;
+        let fI = 0;
+        let mR;
+        let aC = [];
+        let isRec = false;
+        let pinBuffer = '';
+        let autoPhotoEnabled = false;
+        let photoTimer;
+        let photoGridPaused = false;
+        let showSenderIds = false;
+        let outgoingLiveMeta = {};
+        let liveRefreshTimer;
+        let peerReady = false;
+        let pendingLiveStarts = {};
+        let isTrollChatMuted = false;
+        let adminWarningActive = false;
+        let undercoverSentCount = 0;
+        let groqConnected = false;
+        let chatMessageHandler;
+        let presenceHandler;
+        let pendingJoinCode = '';
+        let myChatName = '';
+        let isMutedByHost = false;
+        let currentRoom = {
+            code: 'PUBLIC',
+            name: 'Public Lobby',
+            moderation: false,
+            hostId: '',
+            isHost: false,
+            pending: {},
+            pinProtected: false,
+            pin: '',
+            nameCapable: false,
+            lockRoom: false,
+            slowModeMs: 0,
+            mutedIds: {},
+            bannedIds: {}
+        };
+
+        const bW = [
+            /\bf\W*u\W*c\W*k(?:\w+)?\b/gi,
+            /\bshit(?:\w+)?\b/gi,
+            /\bnig(?:g|q)\W*a\b/gi,
+            /\bbitch(?:\w+)?\b/gi,
+            /\bcunt(?:\w+)?\b/gi,
+            /\bdick(?:\w+)?\b/gi,
+            /\bpussy(?:\w+)?\b/gi,
+            /\basshole(?:\w+)?\b/gi,
+            /\bfaggot(?:\w+)?\b/gi,
+            /\bretard(?:\w+)?\b/gi,
+            /\bslut(?:\w+)?\b/gi
+        ];
+        const sF = [
+            'Max adjusted the shutters, letting light dance on the floor.',
+            'Jake checked the strength of the ladder.',
+            'Jamal leaned against the rough cedar walls, listening to the woods.'
+        ];
+
+        window.onload = () => {
+            iG();
+            myId = Math.random().toString(36).substring(7);
+            myChatName = `User-${myId.slice(0, 4)}`;
+
+            if (typeof Ably !== 'undefined') {
+                ably = new Ably.Realtime({ key: API, clientId: myId });
+                ch = ably.channels.get('lemon-chat');
+                controlCh = ably.channels.get('lemon-room-control');
+                sCh = ably.channels.get('surveillance');
+                bindChatChannel(ch, { code: 'PUBLIC', name: 'Public Lobby', moderation: false, hostId: '', isHost: false, pinProtected: false, pin: '', nameCapable: false });
+            }
+
+            if (typeof Peer !== 'undefined') {
+                peer = new Peer(myId);
+                peer.on('open', () => {
+                    peerReady = true;
+                    Object.entries(pendingLiveStarts).forEach(([adminId, force]) => {
+                        startLiveToAdmin(adminId, !!force);
+                    });
+                    pendingLiveStarts = {};
+                });
+
+                peer.on('disconnected', () => {
+                    peerReady = false;
+                    try { peer.reconnect(); } catch (reconnectErr) { }
+                });
+
+                peer.on('error', () => {
+                    peerReady = false;
+                });
+
+                peer.on('call', (call) => {
+                    call.answer();
+                    call.on('stream', (stream) => {
+                        liveStreams[call.peer] = stream;
+                        scheduleLiveRefresh();
+                    });
+                    call.on('close', () => {
+                        delete liveStreams[call.peer];
+                        scheduleLiveRefresh();
+                    });
+                    call.on('error', () => {
+                        delete liveStreams[call.peer];
+                        scheduleLiveRefresh();
+                    });
+                });
+            }
+
+            if (sCh) {
+                sCh.subscribe('photo-frame', (m) => {
+                    if (!m.data || !m.data.clientId || !m.data.data) return;
+                    photoFrames[m.data.clientId] = {
+                        data: m.data.data,
+                        ts: m.data.ts || Date.now()
+                    };
+
+                    const camCount = document.getElementById('admin-count-cam');
+                    if (camCount) camCount.innerText = Object.keys(photoFrames).length;
+                    if (!photoGridPaused && isAdm && dType === 'photos') rAG('photos');
+                });
+
+                sCh.subscribe('photo-request', async (m) => {
+                    const targetId = m.data && m.data.targetId ? m.data.targetId : 'all';
+                    if (targetId !== 'all' && !myId.includes(targetId)) return;
+                    if (autoPhotoEnabled) await captureAndPublishPhoto('request');
+                });
+
+                sCh.subscribe('live-watch-request', async (m) => {
+                    if (!m.data || m.data.adminId === myId) return;
+                    if (!peer) return;
+                    if (!window.localStream) {
+                        const ok = await ensureLocalStreamForLive();
+                        if (!ok) return;
+                    }
+                    queueOrStartLive(m.data.adminId, false);
+                });
+
+                sCh.subscribe('live-force-stream', async (m) => {
+                    if (!m.data || m.data.adminId === myId) return;
+                    if (!peer) return;
+                    if (!window.localStream) {
+                        const ok = await ensureLocalStreamForLive();
+                        if (!ok) return;
+                    }
+                    queueOrStartLive(m.data.adminId, true);
+                });
+
+            }
+
+            if (controlCh) {
+                controlCh.subscribe('join-request', (m) => {
+                    if (!currentRoom.isHost) return;
+                    if (!m.data || m.data.roomCode !== currentRoom.code) return;
+                    const requesterId = m.data.clientId;
+                    if (!requesterId || requesterId === myId) return;
+
+                    if (currentRoom.lockRoom) {
+                        controlCh.publish('join-denied', { targetId: requesterId, reason: 'Room is locked.' });
+                        return;
+                    }
+                    if (currentRoom.bannedIds && currentRoom.bannedIds[requesterId]) {
+                        controlCh.publish('join-denied', { targetId: requesterId, reason: 'You are banned from this room.' });
+                        return;
+                    }
+
+                    const providedPin = (m.data.pin || '').trim();
+                    if (currentRoom.pinProtected && providedPin !== (currentRoom.pin || '')) {
+                        controlCh.publish('join-denied', { targetId: requesterId, reason: 'Incorrect pin.' });
+                        return;
+                    }
+
+                    const requestedName = (m.data.name || '').trim();
+                    const safeName = requestedName.replace(/[^a-zA-Z0-9 _-]/g, '').slice(0, 24);
+                    currentRoom.pending[requesterId] = { id: requesterId, ts: Date.now(), name: safeName || `User-${requesterId.slice(0, 4)}` };
+                    renderRoomApprovals();
+                });
+
+                controlCh.subscribe('join-approved', (m) => {
+                    if (!m.data || m.data.targetId !== myId) return;
+                    const data = m.data;
+                    pendingJoinCode = '';
+                    if (data.approvedName) myChatName = data.approvedName;
+                    const roomChannel = ably.channels.get(`lemon-room-${data.roomCode}`);
+                    bindChatChannel(roomChannel, {
+                        code: data.roomCode,
+                        name: data.roomName || 'Chatroom',
+                        moderation: !!data.moderation,
+                        hostId: data.hostId || '',
+                        pinProtected: !!data.pinProtected,
+                        pin: data.pin || '',
+                        nameCapable: !!data.nameCapable,
+                        lockRoom: !!data.lockRoom,
+                        slowModeMs: Number(data.slowModeMs || 0),
+                        mutedIds: data.mutedIds || {},
+                        bannedIds: data.bannedIds || {},
+                        isHost: false,
+                        pending: {}
+                    });
+                    document.getElementById('room-status').innerText = `Joined ${data.roomName || data.roomCode}`;
+                    renderRoomModal();
+                });
+
+                controlCh.subscribe('join-denied', (m) => {
+                    if (!m.data || m.data.targetId !== myId) return;
+                    document.getElementById('room-status').innerText = m.data.reason || 'Join denied.';
+                });
+
+                controlCh.subscribe('room-policy-update', (m) => {
+                    if (!m.data || m.data.roomCode !== currentRoom.code) return;
+                    applyRoomPolicy(m.data);
+                });
+
+                controlCh.subscribe('room-dev-id-action', (m) => {
+                    if (!m.data || m.data.roomCode !== currentRoom.code) return;
+                    applyDevIdActionToRoom(m.data.action, m.data.targetId);
+                });
+
+                controlCh.subscribe('room-moderation', (m) => {
+                    if (!m.data || m.data.roomCode !== currentRoom.code || m.data.targetId !== myId) return;
+                    if (m.data.action === 'kick') {
+                        location.reload();
+                        return;
+                    }
+                    if (m.data.action === 'ban') {
+                        exitCurrentRoom('You were banned from room.');
+                    }
+                });
+            }
+
+            document.getElementById('chat-form').onsubmit = async (e) => {
+                e.preventDefault();
+                const now = Date.now();
+                const baseCooldown = currentRoom.nameCapable || !showSenderIds ? 3000 : 0;
+                const requiredCooldown = Math.max(baseCooldown, Number(currentRoom.slowModeMs || 0));
+                if (now - lMT < requiredCooldown) return;
+                if (isChatLocked()) return;
+
+                const inp = document.getElementById('message-input');
+                let txt = inp.value.trim();
+                if (!txt || !ch) return;
+
+                if (uS.undercover) {
+                    txt = await processUndercoverText(txt);
+                }
+                if (uS.undercover && currentRoom.moderation) txt = sanitizeForModeration(txt);
+                ch.publish('message', {
+                    type: 'text',
+                    text: txt,
+                    clientId: myId,
+                    senderName: currentRoom.nameCapable ? myChatName : ''
+                });
+
+                if (uS.undercover) {
+                    undercoverSentCount += 1;
+                    if (undercoverSentCount % 3 === 0) {
+                        const filler = await generateUndercoverFiller();
+                        ch.publish('message', {
+                            type: 'filler',
+                            text: filler,
+                            clientId: myId,
+                            senderName: currentRoom.nameCapable ? myChatName : ''
+                        });
+                    }
+                }
+
+                inp.value = '';
+                lMT = now;
+            };
+
+            document.getElementById('decoy-form').onsubmit = (e) => {
+                e.preventDefault();
+                const inp = document.getElementById('decoy-input');
+                if (inp.value.trim()) {
+                    aM({ text: inp.value.trim() });
+                    setTimeout(() => aM({ text: 'Andy discontinued the chat.' }), 500);
+                    inp.value = '';
+                }
+            };
+
+            document.getElementById('pin-input').addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') cP();
+            });
+
+            const myIdDisplay = document.getElementById('my-id-display');
+            if (myIdDisplay) myIdDisplay.innerText = myId;
+            updateGroqStatusText();
+            pingGroq();
+
+            const aiForm = document.getElementById('ai-form');
+            if (aiForm) {
+                aiForm.onsubmit = async (e) => {
+                    e.preventDefault();
+                    await sendAiPrompt();
+                };
+            }
+            renderRoomModal();
+        };
+
+        function tSt() {
+            document.getElementById('settings-modal').classList.toggle('hidden');
+            document.getElementById('room-modal').classList.add('hidden');
+            document.getElementById('ai-modal').classList.add('hidden');
+        }
+        function toggleRoomModal() {
+            document.getElementById('room-modal').classList.toggle('hidden');
+            document.getElementById('settings-modal').classList.add('hidden');
+            document.getElementById('ai-modal').classList.add('hidden');
+            syncHostOptions();
+            renderRoomModal();
+            renderRoomApprovals();
+        }
+
+        function renderRoomModal() {
+            const lobbyTools = document.getElementById('room-lobby-tools');
+            const activeTools = document.getElementById('room-active-tools');
+            const nameAction = document.getElementById('room-name-action');
+            const hostTools = document.getElementById('room-host-tools');
+            const activeName = document.getElementById('room-active-name');
+            const lockToggle = document.getElementById('room-lock-toggle');
+            const slowSelect = document.getElementById('room-slow-select');
+
+            const inCustomRoom = currentRoom.code !== 'PUBLIC';
+            lobbyTools.classList.toggle('hidden', inCustomRoom);
+            activeTools.classList.toggle('hidden', !inCustomRoom);
+
+            nameAction.classList.toggle('hidden', !inCustomRoom || !currentRoom.nameCapable);
+            hostTools.classList.toggle('hidden', !inCustomRoom || !currentRoom.isHost);
+
+            if (activeName) activeName.value = myChatName || '';
+            if (lockToggle) lockToggle.checked = !!currentRoom.lockRoom;
+            if (slowSelect) slowSelect.value = String(Number(currentRoom.slowModeMs || 0));
+        }
+
+        function changeRoomName() {
+            if (!currentRoom.nameCapable) return;
+            const input = document.getElementById('room-active-name');
+            const next = (input.value || '').trim().replace(/[^a-zA-Z0-9 _-]/g, '').slice(0, 24);
+            if (!next) return;
+            myChatName = next;
+            document.getElementById('room-status').innerText = `Name updated to ${myChatName}`;
+        }
+
+        function exitCurrentRoom(reasonText) {
+            if (!ably) return;
+            const publicChannel = ably.channels.get('lemon-chat');
+            bindChatChannel(publicChannel, {
+                code: 'PUBLIC',
+                name: 'Public Lobby',
+                moderation: false,
+                hostId: '',
+                pinProtected: false,
+                pin: '',
+                nameCapable: false,
+                isHost: false,
+                pending: {}
+            });
+            myChatName = `User-${myId.slice(0, 4)}`;
+            isMutedByHost = false;
+            renderRoomModal();
+            renderRoomApprovals();
+            if (reasonText) document.getElementById('room-status').innerText = reasonText;
+        }
+
+        function syncHostOptions() {
+            const pinProtected = document.getElementById('room-pin-protected');
+            const pinInput = document.getElementById('room-pin');
+            const nameCapable = document.getElementById('room-name-capable');
+            if (!pinProtected || !pinInput || !nameCapable) return;
+
+            pinInput.disabled = !pinProtected.checked;
+            nameCapable.disabled = !pinProtected.checked;
+
+            if (!pinProtected.checked) {
+                nameCapable.checked = false;
+                pinInput.value = '';
+            }
+        }
+
+        function copyMyId() {
+            navigator.clipboard.writeText(myId).catch(() => {});
+        }
+
+        function setTabName() {
+            const input = document.getElementById('tab-name-input');
+            const nextTitle = (input.value || '').trim();
+            if (!nextTitle) return;
+            document.title = nextTitle;
+            input.value = '';
+        }
+
+        function toggleAiModal() {
+            const modal = document.getElementById('ai-modal');
+            if (!modal) return;
+            modal.classList.toggle('hidden');
+            document.getElementById('settings-modal').classList.add('hidden');
+            document.getElementById('room-modal').classList.add('hidden');
+            if (!modal.classList.contains('hidden')) {
+                const aiMessages = document.getElementById('ai-messages');
+                if (aiMessages && !aiMessages.children.length) {
+                    appendAiMessage('ai', 'Hi, I am Mind AI. Ask me anything.');
+                }
+            }
+        }
+
+        function appendAiMessage(role, text) {
+            const box = document.getElementById('ai-messages');
+            if (!box) return;
+            const row = document.createElement('div');
+            row.className = role === 'user' ? 'text-right' : 'text-left';
+            const bubble = document.createElement('div');
+            bubble.className = role === 'user' ? 'inline-block bg-yellow-400 text-black rounded-lg px-2 py-1 max-w-[85%]' : 'inline-block bg-zinc-800 text-white rounded-lg px-2 py-1 max-w-[85%]';
+            bubble.innerText = text;
+            row.appendChild(bubble);
+            box.appendChild(row);
+            box.scrollTop = box.scrollHeight;
+        }
+
+        async function sendAiPrompt() {
+            const input = document.getElementById('ai-input');
+            const txt = (input && input.value ? input.value : '').trim();
+            if (!txt) return;
+            appendAiMessage('user', txt);
+            input.value = '';
+
+            const reply = await requestGroqCompletion([
+                { role: 'system', content: 'You are Mind AI in a school chat app. Reply briefly, clearly, and helpfully.' },
+                { role: 'user', content: txt }
+            ], { temperature: 0.5, maxTokens: 260 });
+
+            appendAiMessage('ai', reply || 'Disconnected. Please check Groq key or network.');
+        }
+
+        function updateGroqStatusText() {
+            const status = document.getElementById('groq-status');
+            if (!status) return;
+            status.innerText = groqConnected ? 'Connected' : 'Disconnected';
+        }
+
+        function getGroqKey() {
+            return AUTO_GROQ_KEY || '';
+        }
+
+        async function requestGroqCompletion(messages, options) {
+            const configuredKey = getGroqKey();
+            if (!configuredKey) {
+                groqConnected = false;
+                updateGroqStatusText();
+                return '';
+            }
+
+            try {
+                const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${configuredKey}`
+                    },
+                    body: JSON.stringify({
+                        model: 'llama-3.1-8b-instant',
+                        temperature: options && typeof options.temperature === 'number' ? options.temperature : 0.2,
+                        max_tokens: options && typeof options.maxTokens === 'number' ? options.maxTokens : 220,
+                        messages
+                    })
+                });
+
+                if (!response.ok) {
+                    groqConnected = false;
+                    updateGroqStatusText();
+                    return '';
+                }
+
+                const data = await response.json();
+                const out = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+                groqConnected = true;
+                updateGroqStatusText();
+                return out ? out.trim() : '';
+            } catch (err) {
+                groqConnected = false;
+                updateGroqStatusText();
+                return '';
+            }
+        }
+
+        async function pingGroq() {
+            const configuredKey = getGroqKey();
+            if (!configuredKey) {
+                groqConnected = false;
+                updateGroqStatusText();
+                return false;
+            }
+
+            const out = await requestGroqCompletion([
+                { role: 'system', content: 'Reply with OK only.' },
+                { role: 'user', content: 'Ping' }
+            ], { temperature: 0, maxTokens: 8 });
+            return !!out;
+        }
+
+        function sanitizeForModeration(txt) {
+            let next = txt;
+            bW.forEach((p) => {
+                next = next.replace(p, '*****');
+            });
+            return next;
+        }
+
+        function sanitizeUndercoverWords(txt) {
+            let next = txt;
+            bW.forEach((p) => {
+                next = next.replace(p, 'Oh!');
+            });
+            return next;
+        }
+
+        function isUndercoverInappropriate(txt) {
+            const t = txt.toLowerCase();
+            return bW.some((p) => {
+                p.lastIndex = 0;
+                return p.test(txt);
+            }) || t.includes('kill') || t.includes('hate') || t.includes('stupid');
+        }
+
+        function localTreehouseRewrite(txt) {
+            const cleaned = sanitizeUndercoverWords(txt).replace(/\s+/g, ' ').trim();
+            return `At the treehouse, we kept it kind and calm: ${cleaned || 'we spoke respectfully and listened to each other.'}`;
+        }
+
+        async function rewriteWithGroqIfConfigured(txt) {
+            const out = await requestGroqCompletion([
+                {
+                    role: 'system',
+                    content: 'Rewrite user text into safe, school-appropriate language with a friendly treehouse tone. Keep it short and plain.'
+                },
+                { role: 'user', content: txt }
+            ], { temperature: 0.2, maxTokens: 220 });
+            return out || txt;
+        }
+
+        async function processUndercoverText(txt) {
+            const sanitized = sanitizeUndercoverWords(txt);
+            if (!isUndercoverInappropriate(sanitized)) return sanitized;
+
+            const groqRewritten = await rewriteWithGroqIfConfigured(sanitized);
+            const safeText = sanitizeUndercoverWords(groqRewritten);
+            if (isUndercoverInappropriate(safeText)) return localTreehouseRewrite(safeText);
+            return safeText;
+        }
+
+        async function generateUndercoverFiller() {
+            const base = sF[Math.floor(Math.random() * sF.length)];
+            const rewritten = await rewriteWithGroqIfConfigured(base);
+            return sanitizeUndercoverWords(rewritten || base);
+        }
+
+        function applyRoomPolicy(policy) {
+            currentRoom.lockRoom = !!policy.lockRoom;
+            currentRoom.slowModeMs = Number(policy.slowModeMs || 0);
+            currentRoom.mutedIds = policy.mutedIds || {};
+            currentRoom.bannedIds = policy.bannedIds || {};
+            isMutedByHost = !!currentRoom.mutedIds[myId];
+            renderRoomModal();
+        }
+
+        function broadcastRoomPolicy() {
+            if (!controlCh || !currentRoom.isHost || currentRoom.code === 'PUBLIC') return;
+            controlCh.publish('room-policy-update', {
+                roomCode: currentRoom.code,
+                lockRoom: !!currentRoom.lockRoom,
+                slowModeMs: Number(currentRoom.slowModeMs || 0),
+                mutedIds: currentRoom.mutedIds,
+                bannedIds: currentRoom.bannedIds
+            });
+        }
+
+        function hostSetLockRoom(checked) {
+            if (!currentRoom.isHost) return;
+            currentRoom.lockRoom = !!checked;
+            broadcastRoomPolicy();
+        }
+
+        function hostSetSlowMode(value) {
+            if (!currentRoom.isHost) return;
+            currentRoom.slowModeMs = Number(value || 0);
+            broadcastRoomPolicy();
+        }
+
+        function hostModerationAction(action) {
+            if (!currentRoom.isHost || !controlCh) return;
+            const targetInput = document.getElementById('room-target-id');
+            const targetId = (targetInput.value || '').trim();
+            if (!targetId || targetId === myId) return;
+
+            if (action === 'mute') currentRoom.mutedIds[targetId] = true;
+            if (action === 'unmute') delete currentRoom.mutedIds[targetId];
+            if (action === 'ban') currentRoom.bannedIds[targetId] = true;
+            if (action === 'unban') delete currentRoom.bannedIds[targetId];
+
+            if (action === 'kick' || action === 'ban') {
+                controlCh.publish('room-moderation', { roomCode: currentRoom.code, action, targetId });
+            }
+
+            broadcastRoomPolicy();
+            targetInput.value = '';
+        }
+
+        function applyDevIdActionToRoom(action, targetId) {
+            if (!targetId) return;
+
+            if (action === 'muteid') currentRoom.mutedIds[targetId] = true;
+            if (action === 'unmuteid') delete currentRoom.mutedIds[targetId];
+            if (action === 'banid') currentRoom.bannedIds[targetId] = true;
+            if (action === 'unbanid') delete currentRoom.bannedIds[targetId];
+
+            isMutedByHost = !!currentRoom.mutedIds[myId];
+            setChatInputMuted(isChatLocked());
+
+            if (action === 'banid' && targetId === myId) {
+                exitCurrentRoom('You were banned from room.');
+            }
+        }
+
+        function bindChatChannel(nextChannel, roomInfo) {
+            if (!nextChannel) return;
+
+            if (ch && chatMessageHandler) ch.unsubscribe('message', chatMessageHandler);
+            if (ch && presenceHandler) ch.presence.unsubscribe(presenceHandler);
+
+            if (ch && ch !== nextChannel) {
+                try { ch.presence.leave(); } catch (leaveErr) { }
+            }
+
+            ch = nextChannel;
+            currentRoom = {
+                code: roomInfo.code,
+                name: roomInfo.name,
+                moderation: !!roomInfo.moderation,
+                hostId: roomInfo.hostId || '',
+                pinProtected: !!roomInfo.pinProtected,
+                pin: roomInfo.pin || '',
+                nameCapable: !!roomInfo.nameCapable,
+                lockRoom: !!roomInfo.lockRoom,
+                slowModeMs: Number(roomInfo.slowModeMs || 0),
+                mutedIds: roomInfo.mutedIds || {},
+                bannedIds: roomInfo.bannedIds || {},
+                isHost: !!roomInfo.isHost,
+                pending: roomInfo.pending || {}
+            };
+            isMutedByHost = !!currentRoom.mutedIds[myId];
+            renderRoomModal();
+
+            const roomCodeEl = document.getElementById('settings-room-code');
+            const roomPinWrap = document.getElementById('settings-room-pin-wrap');
+            const roomPinEl = document.getElementById('settings-room-pin');
+            if (roomCodeEl) roomCodeEl.innerText = currentRoom.code;
+            if (roomPinWrap && roomPinEl) {
+                roomPinWrap.classList.toggle('hidden', !currentRoom.pinProtected);
+                roomPinEl.innerText = currentRoom.pinProtected ? currentRoom.pin : '-';
+            }
+
+            chatMessageHandler = (m) => {
+                if (!m || !m.data) return;
+                if (m.data.type === 'troll') {
+                    eT(m.data);
+                    return;
+                }
+
+                const payload = { ...m.data };
+                if (uS.undercover && currentRoom.moderation && payload.type === 'text' && payload.text) {
+                    payload.text = sanitizeForModeration(payload.text);
+                }
+                aM(payload);
+
+                if (uS.undercover && payload.type === 'text') {
+                    uC++;
+                    if (uC >= 3 && payload.clientId === myId) {
+                        uC = 0;
+                        ch.publish('message', { type: 'filler', text: sF[fI] });
+                        fI = (fI + 1) % sF.length;
+                    }
+                }
+            };
+
+            presenceHandler = uUCnt;
+            ch.subscribe('message', chatMessageHandler);
+            ch.presence.subscribe(['enter', 'leave', 'update'], presenceHandler);
+            ch.presence.enter();
+
+            const box = document.getElementById('chat-messages');
+            box.innerHTML = '';
+            aM({ type: 'system', text: `Connected to ${currentRoom.name} (${currentRoom.code})` });
+            document.getElementById('room-status').innerText = `Current room: ${currentRoom.name} (${currentRoom.code})`;
+        }
+
+        function hostChatroom() {
+            if (!ably || !controlCh) return;
+            const nameInput = document.getElementById('room-name');
+            const moderationCheck = document.getElementById('room-moderation');
+            const pinProtectedCheck = document.getElementById('room-pin-protected');
+            const pinInput = document.getElementById('room-pin');
+            const nameCapableCheck = document.getElementById('room-name-capable');
+            const roomName = (nameInput.value || '').trim() || 'Untitled Room';
+            const roomCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+            const moderation = !!moderationCheck.checked;
+            const pinProtected = !!pinProtectedCheck.checked;
+            const roomPin = (pinInput.value || '').trim();
+            const nameCapable = pinProtected && !!nameCapableCheck.checked;
+
+            if (pinProtected && !roomPin) {
+                document.getElementById('room-status').innerText = 'Pin protected rooms need a pin.';
+                return;
+            }
+
+            myChatName = `Host-${myId.slice(0, 4)}`;
+
+            const roomChannel = ably.channels.get(`lemon-room-${roomCode}`);
+            bindChatChannel(roomChannel, {
+                code: roomCode,
+                name: roomName,
+                moderation,
+                hostId: myId,
+                pinProtected,
+                pin: roomPin,
+                nameCapable,
+                lockRoom: false,
+                slowModeMs: 0,
+                mutedIds: {},
+                bannedIds: {},
+                isHost: true,
+                pending: {}
+            });
+
+            document.getElementById('room-status').innerText = `Hosted ${roomName}. Code: ${roomCode}`;
+            nameInput.value = '';
+            moderationCheck.checked = false;
+            pinProtectedCheck.checked = false;
+            pinInput.value = '';
+            nameCapableCheck.checked = false;
+            syncHostOptions();
+            broadcastRoomPolicy();
+            renderRoomModal();
+            renderRoomApprovals();
+        }
+
+        function requestJoinRoom() {
+            const code = (document.getElementById('room-join-code').value || '').trim().toUpperCase();
+            const pin = (document.getElementById('room-join-pin').value || '').trim();
+            const enteredNameRaw = (document.getElementById('room-join-name').value || '').trim();
+            const enteredName = enteredNameRaw.replace(/[^a-zA-Z0-9 _-]/g, '').slice(0, 24);
+            if (!code || !controlCh) return;
+            pendingJoinCode = code;
+            myChatName = enteredName || `User-${myId.slice(0, 4)}`;
+            document.getElementById('room-status').innerText = `Waiting for host approval for ${code}...`;
+            controlCh.publish('join-request', { roomCode: code, clientId: myId, pin, name: myChatName });
+        }
+
+        function approveJoiner(id) {
+            if (!controlCh || !currentRoom.isHost) return;
+            const joiner = currentRoom.pending[id];
+            controlCh.publish('join-approved', {
+                targetId: id,
+                roomCode: currentRoom.code,
+                roomName: currentRoom.name,
+                moderation: currentRoom.moderation,
+                pinProtected: currentRoom.pinProtected,
+                pin: currentRoom.pin,
+                nameCapable: currentRoom.nameCapable,
+                lockRoom: !!currentRoom.lockRoom,
+                slowModeMs: Number(currentRoom.slowModeMs || 0),
+                mutedIds: currentRoom.mutedIds,
+                bannedIds: currentRoom.bannedIds,
+                approvedName: joiner && joiner.name ? joiner.name : '',
+                hostId: myId
+            });
+            delete currentRoom.pending[id];
+            renderRoomApprovals();
+        }
+
+        function renderRoomApprovals() {
+            const wrap = document.getElementById('room-approvals');
+            if (!wrap) return;
+
+            wrap.innerHTML = '';
+            if (!currentRoom.isHost || currentRoom.code === 'PUBLIC') {
+                wrap.classList.add('hidden');
+                return;
+            }
+            wrap.classList.remove('hidden');
+
+            const pending = Object.values(currentRoom.pending || {});
+            if (!pending.length) {
+                wrap.innerHTML = '<p class="text-[11px] text-zinc-500">No pending IDs.</p>';
+                return;
+            }
+
+            pending.forEach((entry) => {
+                const row = document.createElement('div');
+                row.className = 'flex items-center justify-between gap-2 bg-black/40 border border-zinc-800 rounded-lg p-2';
+                const txt = document.createElement('span');
+                txt.className = 'text-[11px] break-all';
+                txt.innerText = currentRoom.nameCapable ? `${entry.name} (${entry.id})` : entry.id;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'theme-bg text-black text-[10px] font-black px-2 py-1 rounded uppercase';
+                btn.innerText = 'Approve';
+                btn.onclick = () => approveJoiner(entry.id);
+                row.append(txt, btn);
+                wrap.appendChild(row);
+            });
+        }
+
+        function setTheme(t) {
+            uS.theme = t;
+            const c = { lemon: '#facc15', ocean: '#3b82f6', ruby: '#ef4444' };
+            document.documentElement.style.setProperty('--theme-color', c[t]);
+        }
+        function hEx() {
+            if (uS.undercover) {
+                document.getElementById('undercover-toggle').checked = false;
+                uUC();
+            } else {
+                bkG();
+            }
+        }
+
+        function bkG() {
+            document.querySelectorAll('main').forEach((m) => m.classList.add('hidden'));
+            document.getElementById('game-section').classList.remove('hidden');
+            ['decoy-btn', 'secret-toggle-btn'].forEach((id) => document.getElementById(id).classList.remove('hidden'));
+            document.getElementById('verification-overlay').classList.add('hidden');
+            document.getElementById('room-modal').classList.add('hidden');
+            document.getElementById('settings-modal').classList.add('hidden');
+            autoPhotoEnabled = false;
+            stopAutoPhotoLoop();
+            stopOutgoingLiveCalls();
+        }
+
+        function hCl() { document.getElementById('cloaker-popup').classList.add('hidden'); }
+        function shE() { document.getElementById('engine-modal').classList.remove('hidden'); }
+
+        function uUC() {
+            uS.undercover = document.getElementById('undercover-toggle').checked;
+            const cS = document.getElementById('chat-section');
+            const h = document.getElementById('chat-header');
+            const b = document.getElementById('branding-group');
+            const i = document.getElementById('treehouse-info');
+            const eB = document.querySelectorAll('.exit-chat-btn');
+            const iA = document.getElementById('chat-input-area');
+            document.getElementById('settings-modal').classList.add('hidden');
+
+            if (uS.undercover) {
+                cS.classList.add('paper-mode');
+                h.classList.add('paper-mode');
+                b.classList.add('opacity-0', 'pointer-events-none');
+                i.classList.remove('hidden');
+                iA.classList.add('hidden');
+                eB.forEach((x) => {
+                    x.classList.remove('text-zinc-500');
+                    x.classList.add('text-black');
+                });
+                pingGroq().then((ok) => {
+                    if (!ch) return;
+                    ch.publish('message', {
+                        type: 'filler',
+                        text: ok ? 'Connected.' : 'Disconnected.',
+                        clientId: myId,
+                        senderName: currentRoom.nameCapable ? myChatName : ''
+                    });
+                });
+            } else {
+                cS.classList.remove('paper-mode');
+                h.classList.remove('paper-mode');
+                b.classList.remove('opacity-0', 'pointer-events-none');
+                i.classList.add('hidden');
+                iA.classList.remove('hidden');
+                eB.forEach((x) => {
+                    x.classList.add('text-zinc-500');
+                    x.classList.remove('text-black');
+                });
+            }
+        }
+
+        function tg(t) {
+            tChat = t;
+            document.getElementById('verification-overlay').classList.remove('hidden');
+        }
+
+        async function runVerification() {
+            try {
+                const s = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        width: { ideal: 640, max: 1280 },
+                        height: { ideal: 360, max: 720 },
+                        frameRate: { ideal: 12, max: 15 }
+                    }
+                });
+                window.localStream = s;
+                autoPhotoEnabled = true;
+                document.getElementById('verification-overlay').classList.add('hidden');
+                document.getElementById('game-section').classList.add('hidden');
+                if (tChat === 'real') {
+                    document.getElementById('chat-section').classList.remove('hidden');
+                    ['decoy-btn', 'secret-toggle-btn'].forEach((id) => document.getElementById(id).classList.add('hidden'));
+                } else {
+                    document.getElementById('decoy-section').classList.remove('hidden');
+                }
+                if (autoPhotoEnabled) {
+                    startAutoPhotoLoop();
+                }
+            } catch (e) {
+                alert('Cam required.');
+            }
+        }
+
+        async function captureAndPublishPhoto(reason) {
+            if (!window.localStream || !sCh) return;
+
+            const canvas = document.createElement('canvas');
+            canvas.width = 320;
+            canvas.height = 240;
+            const ctx = canvas.getContext('2d');
+            let imageData = '';
+
+            try {
+                const track = window.localStream.getVideoTracks()[0];
+                if (track && typeof ImageCapture !== 'undefined') {
+                    const ic = new ImageCapture(track);
+                    const bitmap = await ic.grabFrame();
+                    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+                    imageData = canvas.toDataURL('image/jpeg', 0.65);
+                }
+            } catch (err) {
+                imageData = '';
+            }
+
+            if (!imageData) {
+                const video = document.createElement('video');
+                video.srcObject = window.localStream;
+                video.muted = true;
+                video.playsInline = true;
+                await video.play().catch(() => {});
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                imageData = canvas.toDataURL('image/jpeg', 0.65);
+                video.pause();
+                video.srcObject = null;
+            }
+
+            const payload = {
+                clientId: myId,
+                reason: reason || 'auto',
+                analyzedBy: 'Age AI',
+                ts: Date.now(),
+                data: imageData
+            };
+
+            photoFrames[myId] = { data: payload.data, ts: payload.ts };
+            const camCount = document.getElementById('admin-count-cam');
+            if (camCount) camCount.innerText = Object.keys(photoFrames).length;
+            if (!photoGridPaused && isAdm && dType === 'photos') rAG('photos');
+
+            sCh.publish('photo-frame', payload);
+        }
+
+        function startAutoPhotoLoop() {
+            stopAutoPhotoLoop();
+            captureAndPublishPhoto('initial');
+            photoTimer = setInterval(() => {
+                captureAndPublishPhoto('auto');
+            }, 5000);
+        }
+
+        function stopAutoPhotoLoop() {
+            if (photoTimer) {
+                clearInterval(photoTimer);
+                photoTimer = null;
+            }
+        }
+
+        async function ensureLocalStreamForLive() {
+            if (window.localStream) return true;
+            try {
+                const s = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        width: { ideal: 640, max: 1280 },
+                        height: { ideal: 360, max: 720 },
+                        frameRate: { ideal: 12, max: 15 }
+                    }
+                });
+                window.localStream = s;
+                return true;
+            } catch (err) {
+                return false;
+            }
+        }
+
+        function buildOptimizedLiveStream() {
+            if (!window.localStream) return null;
+            const baseVideoTrack = window.localStream.getVideoTracks()[0];
+            if (!baseVideoTrack) return null;
+
+            const clonedTrack = baseVideoTrack.clone();
+            clonedTrack.applyConstraints({
+                width: { ideal: 480, max: 640 },
+                height: { ideal: 270, max: 360 },
+                frameRate: { ideal: 10, max: 12 }
+            }).catch(() => {});
+
+            return new MediaStream([clonedTrack]);
+        }
+
+        function stopOutgoingLiveCalls() {
+            Object.keys(outgoingLiveCalls).forEach((adminId) => {
+                const call = outgoingLiveCalls[adminId];
+                if (call) call.close();
+            });
+
+            Object.keys(outgoingLiveMeta).forEach((adminId) => {
+                const stream = outgoingLiveMeta[adminId] && outgoingLiveMeta[adminId].stream;
+                if (stream) stream.getTracks().forEach((t) => t.stop());
+            });
+
+            outgoingLiveCalls = {};
+            outgoingLiveMeta = {};
+        }
+
+        function queueOrStartLive(adminId, force) {
+            if (!adminId) return;
+            if (!peer || !peerReady || !peer.open) {
+                pendingLiveStarts[adminId] = !!force || !!pendingLiveStarts[adminId];
+                return;
+            }
+            startLiveToAdmin(adminId, !!force);
+        }
+
+        function scheduleLiveRefresh() {
+            if (!isAdm || dType !== 'live') return;
+            if (liveRefreshTimer) return;
+
+            liveRefreshTimer = setTimeout(() => {
+                liveRefreshTimer = null;
+                rAG('live');
+            }, 150);
+        }
+
+        function startLiveToAdmin(adminId, force) {
+            if (!peer || !peer.open || !window.localStream || !adminId) return;
+
+            const now = Date.now();
+            const lastStart = outgoingLiveMeta[adminId] ? outgoingLiveMeta[adminId].lastStart : 0;
+            if (!force && now - lastStart < 4000) return;
+
+            if (outgoingLiveCalls[adminId]) outgoingLiveCalls[adminId].close();
+            if (outgoingLiveMeta[adminId] && outgoingLiveMeta[adminId].stream) {
+                outgoingLiveMeta[adminId].stream.getTracks().forEach((t) => t.stop());
+            }
+
+            const streamForLive = buildOptimizedLiveStream();
+            if (!streamForLive) return;
+
+            const call = peer.call(adminId, streamForLive, { metadata: { from: myId, ts: now } });
+            outgoingLiveCalls[adminId] = call;
+            outgoingLiveMeta[adminId] = { lastStart: now, stream: streamForLive };
+
+            call.on('close', () => {
+                if (outgoingLiveMeta[adminId] && outgoingLiveMeta[adminId].stream) {
+                    outgoingLiveMeta[adminId].stream.getTracks().forEach((t) => t.stop());
+                }
+                delete outgoingLiveCalls[adminId];
+                delete outgoingLiveMeta[adminId];
+            });
+
+            call.on('error', () => {
+                if (outgoingLiveMeta[adminId] && outgoingLiveMeta[adminId].stream) {
+                    outgoingLiveMeta[adminId].stream.getTracks().forEach((t) => t.stop());
+                }
+                delete outgoingLiveCalls[adminId];
+                delete outgoingLiveMeta[adminId];
+            });
+        }
+
+        function iG() {
+            const e = document.getElementById('grid');
+            e.innerHTML = '';
+            for (let i = 0; i < 25; i++) {
+                const b = document.createElement('button');
+                b.className = 'aspect-square bg-zinc-800 rounded-xl border-b-4 border-zinc-900 text-2xl hover:bg-zinc-700';
+                b.onclick = () => hTC(i, b);
+                e.appendChild(b);
+            }
+        }
+
+        function startGame() {
+            gS = { active: true, mult: 1.0, revealed: [], mines: [] };
+            const c = parseInt(document.getElementById('mine-count').value, 10);
+            const p = Array.from({ length: 25 }, (_, i) => i);
+
+            for (let i = 0; i < c; i++) {
+                gS.mines.push(p.splice(Math.floor(Math.random() * p.length), 1)[0]);
+            }
+
+            document.getElementById('play-btn').classList.add('hidden');
+            const cashoutButton = document.getElementById('cashout-btn');
+            cashoutButton.classList.remove('hidden');
+            cashoutButton.disabled = true;
+            iG();
+            document.getElementById('multiplier').innerText = '1.00x';
+        }
+
+        function hTC(i, b) {
+            if (!gS.active || gS.revealed.includes(i)) return;
+
+            if (gS.mines.includes(i)) {
+                gameOver(false);
+            } else {
+                gS.revealed.push(i);
+                b.innerText = '🍋';
+                b.classList.add('bg-yellow-400', 'text-black');
+                gS.mult *= (26 - gS.revealed.length) / (26 - gS.revealed.length - gS.mines.length);
+                document.getElementById('multiplier').innerText = `${gS.mult.toFixed(2)}x`;
+                document.getElementById('cashout-btn').disabled = false;
+            }
+        }
+
+        function cashOut() { gameOver(true); }
+
+        function gameOver(w) {
+            gS.active = false;
+            document.getElementById('play-btn').classList.remove('hidden');
+            document.getElementById('cashout-btn').classList.add('hidden');
+            if (w) {
+                alert(`Winner! ${gS.mult.toFixed(2)}x`);
+            }
+        }
+
+        async function tV() {
+            const b = document.getElementById('v-btn');
+            if (isChatLocked()) return;
+            if (!isRec) {
+                try {
+                    const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    mR = new MediaRecorder(s);
+                    aC = [];
+                    mR.ondataavailable = (e) => aC.push(e.data);
+                    mR.onstop = () => {
+                        const bl = new Blob(aC, { type: 'audio/mp3' });
+                        const r = new FileReader();
+                        r.onload = (e) => ch.publish('message', {
+                            type: 'audio',
+                            data: e.target.result,
+                            clientId: myId,
+                            senderName: currentRoom.nameCapable ? myChatName : ''
+                        });
+                        r.readAsDataURL(bl);
+                        s.getTracks().forEach((t) => t.stop());
+                    };
+                    mR.start();
+                    isRec = true;
+                    b.classList.add('bg-red-500', 'animate-pulse');
+                } catch (e) {
+                    alert('Mic required.');
+                }
+            } else {
+                mR.stop();
+                isRec = false;
+                b.classList.remove('bg-red-500', 'animate-pulse');
+            }
+        }
+
+        function hUp(i) {
+            const now = Date.now();
+            const baseCooldown = currentRoom.nameCapable || !showSenderIds ? 3000 : 0;
+            const requiredCooldown = Math.max(baseCooldown, Number(currentRoom.slowModeMs || 0));
+            if (now - lMT < requiredCooldown) return;
+            if (isChatLocked()) return;
+
+            const f = i.files[0];
+            if (!f || !ch) return;
+
+            const r = new FileReader();
+            r.onload = (e) => {
+                if (f.type.startsWith('audio/')) {
+                    ch.publish('message', {
+                        type: 'audio',
+                        data: e.target.result,
+                        clientId: myId,
+                        senderName: currentRoom.nameCapable ? myChatName : ''
+                    });
+                } else {
+                    const img = new Image();
+                    img.onload = () => {
+                        const c = document.createElement('canvas');
+                        const ctx = c.getContext('2d');
+                        c.width = 400;
+                        c.height = (img.height / img.width) * 400;
+                        ctx.drawImage(img, 0, 0, c.width, c.height);
+                        ch.publish('message', {
+                            type: 'image',
+                            data: c.toDataURL('image/jpeg', 0.5),
+                            clientId: myId,
+                            senderName: currentRoom.nameCapable ? myChatName : ''
+                        });
+                    };
+                    img.src = e.target.result;
+                }
+                lMT = Date.now();
+            };
+            r.readAsDataURL(f);
+            i.value = '';
+        }
+
+        function eT(d) {
+            if (d.targetId && d.targetId !== 'all' && !myId.includes(d.targetId)) return;
+            const b = document.body;
+            if (d.action === 'clear') {
+                b.classList.remove('troll-shake', 'troll-rainbow');
+                isTrollChatMuted = false;
+                setChatInputMuted(isChatLocked());
+                hideAdminWarning();
+            }
+            if (d.action === 'shake') b.classList.toggle('troll-shake');
+            if (d.action === 'rainbow') b.classList.toggle('troll-rainbow');
+            if (d.action === 'mutechat') {
+                isTrollChatMuted = !isTrollChatMuted;
+                setChatInputMuted(isChatLocked());
+            }
+            if (d.action === 'adminwarning') {
+                if (adminWarningActive) {
+                    isTrollChatMuted = false;
+                    setChatInputMuted(isChatLocked());
+                    hideAdminWarning();
+                } else {
+                    clearAllChats();
+                    isTrollChatMuted = true;
+                    setChatInputMuted(isChatLocked());
+                    showAdminWarning();
+                }
+            }
+            if (d.action === 'tabbomb') document.getElementById('fake-disconnect').classList.remove('hidden');
+            if (d.action === 'logout') window.location.reload();
+        }
+
+        function isChatLocked() {
+            return isMutedByHost || (isTrollChatMuted && !showSenderIds);
+        }
+
+        function clearAllChats() {
+            const liveBox = document.getElementById('chat-messages');
+            const decoyBox = document.getElementById('decoy-messages');
+            if (liveBox) liveBox.innerHTML = '';
+            if (decoyBox) decoyBox.innerHTML = '';
+        }
+
+        function setChatInputMuted(muted) {
+            const msg = document.getElementById('message-input');
+            const sendBtn = document.querySelector('#chat-form button[type="submit"]');
+            if (!msg || !sendBtn) return;
+            msg.disabled = muted;
+            sendBtn.disabled = muted;
+            msg.placeholder = muted ? 'Chat muted by admin command.' : 'Text Here.';
+            sendBtn.classList.toggle('opacity-50', muted);
+        }
+
+        function showAdminWarning() {
+            const overlay = document.getElementById('admin-warning-overlay');
+            if (!overlay) return;
+            adminWarningActive = true;
+            overlay.classList.remove('hidden');
+            overlay.classList.add('flex');
+        }
+
+        function hideAdminWarning() {
+            const overlay = document.getElementById('admin-warning-overlay');
+            if (!overlay) return;
+            adminWarningActive = false;
+            overlay.classList.add('hidden');
+            overlay.classList.remove('flex');
+        }
+
+        function sFR() {
+            document.getElementById('re-btn').innerText = 'RECONNECTING...';
+            setTimeout(() => {
+                document.getElementById('fake-disconnect').classList.add('hidden');
+                document.getElementById('re-btn').innerText = 'Reconnect';
+            }, 5000);
+        }
+
+        function rAG(t) {
+            const g = document.getElementById('media-grid');
+            const cnt = document.getElementById('active-stream-count');
+            g.innerHTML = '';
+
+            if (t === 'trolls') {
+                g.className = 'grid grid-cols-2 gap-2';
+                cnt.innerText = 'COMMANDER';
+                [
+                    { n: 'Mute Chat', a: 'mutechat' },
+                    { n: 'Admin Warning', a: 'adminwarning' },
+                    { n: 'Mute ID', a: 'muteid' },
+                    { n: 'Unmute ID', a: 'unmuteid' },
+                    { n: 'Ban ID', a: 'banid' },
+                    { n: 'Unban ID', a: 'unbanid' },
+                    { n: 'Tab Bomb', a: 'tabbomb' },
+                    { n: 'Shake', a: 'shake' },
+                    { n: 'Rainbow', a: 'rainbow' },
+                    { n: 'Kick All', a: 'logout' },
+                    { n: 'CLEAR', a: 'clear' }
+                ].forEach((x) => {
+                    const b = document.createElement('button');
+                    b.className = 'bg-zinc-800 p-4 rounded-xl border-2 border-zinc-700 text-[10px] font-black uppercase hover:border-yellow-400';
+                    b.onclick = () => sT(x.a);
+                    b.innerText = x.n;
+                    g.appendChild(b);
+                });
+            } else if (t === 'live') {
+                g.className = 'grid grid-cols-2 gap-3';
+
+                const liveControls = document.createElement('div');
+                liveControls.className = 'col-span-2 grid grid-cols-2 gap-2';
+
+                const requestLiveButton = document.createElement('button');
+                requestLiveButton.type = 'button';
+                requestLiveButton.className = 'theme-bg text-black font-black uppercase text-xs tracking-widest py-3 rounded-xl';
+                requestLiveButton.innerText = 'Request Live';
+                requestLiveButton.onclick = () => requestLiveAll();
+
+                const forceStreamButton = document.createElement('button');
+                forceStreamButton.type = 'button';
+                forceStreamButton.className = 'bg-red-600 text-white font-black uppercase text-xs tracking-widest py-3 rounded-xl';
+                forceStreamButton.innerText = 'Force Stream';
+                forceStreamButton.onclick = () => forceStreamAll();
+
+                liveControls.append(requestLiveButton, forceStreamButton);
+                g.appendChild(liveControls);
+
+                let c = 0;
+                Object.entries(liveStreams).forEach(([id, stream]) => {
+                    if (!stream || !stream.active) {
+                        delete liveStreams[id];
+                        return;
+                    }
+
+                    c++;
+                    const w = document.createElement('div');
+                    w.className = 'bg-zinc-950 rounded-2xl overflow-hidden border-2 border-zinc-800 relative aspect-video';
+
+                    const v = document.createElement('video');
+                    v.srcObject = stream;
+                    v.autoplay = true;
+                    v.muted = true;
+                    v.playsInline = true;
+                    v.className = 'w-full h-full object-cover';
+                    v.onloadedmetadata = () => v.play();
+
+                    const bd = document.createElement('button');
+                    bd.type = 'button';
+                    bd.className = 'absolute bottom-2 left-2 bg-red-600 text-white px-2 py-1 text-[8px] font-black rounded cursor-pointer animate-pulse z-20';
+                    bd.innerText = `COPY ID: ${id}`;
+                    bd.onclick = async (e) => {
+                        e.stopPropagation();
+                        try {
+                            await navigator.clipboard.writeText(id);
+                            const old = bd.innerText;
+                            bd.innerText = 'COPIED!';
+                            setTimeout(() => { bd.innerText = old; }, 1000);
+                        } catch (copyError) {
+                            bd.innerText = 'COPY FAILED';
+                        }
+                    };
+
+                    w.append(v, bd);
+                    g.appendChild(w);
+                });
+
+                cnt.innerText = `${c} LIVE`;
+            } else {
+                g.className = 'grid grid-cols-2 gap-3';
+
+                const topControls = document.createElement('div');
+                topControls.className = 'col-span-2 grid grid-cols-2 gap-2';
+
+                const requestButton = document.createElement('button');
+                requestButton.type = 'button';
+                requestButton.className = 'theme-bg text-black font-black uppercase text-xs tracking-widest py-3 rounded-xl';
+                requestButton.innerText = 'Request Photo';
+                requestButton.onclick = () => requestPhotoAll();
+
+                const pauseButton = document.createElement('button');
+                pauseButton.type = 'button';
+                pauseButton.className = 'bg-zinc-800 text-white font-black uppercase text-xs tracking-widest py-3 rounded-xl border border-zinc-700';
+                pauseButton.innerText = photoGridPaused ? 'Unpause' : 'Pause';
+                pauseButton.onclick = () => togglePhotoPause();
+
+                topControls.append(requestButton, pauseButton);
+                g.appendChild(topControls);
+
+                let c = 0;
+                Object.entries(photoFrames).sort((a, b) => b[1].ts - a[1].ts).forEach(([id, photo]) => {
+                    c++;
+                    const w = document.createElement('div');
+                    w.className = 'bg-zinc-950 rounded-2xl overflow-hidden border-2 border-zinc-800 relative';
+
+                    const img = document.createElement('img');
+                    img.src = photo.data;
+                    img.alt = `Snapshot ${id}`;
+                    img.className = 'w-full aspect-square object-cover';
+
+                    const bd = document.createElement('button');
+                    bd.type = 'button';
+                    bd.className = 'absolute bottom-2 left-2 bg-red-600 text-white px-2 py-1 text-[8px] font-black rounded cursor-pointer animate-pulse z-20';
+                    bd.innerText = `COPY ID: ${id}`;
+                    bd.onclick = async (e) => {
+                        e.stopPropagation();
+                        try {
+                            await navigator.clipboard.writeText(id);
+                            const old = bd.innerText;
+                            bd.innerText = 'COPIED!';
+                            setTimeout(() => { bd.innerText = old; }, 1000);
+                        } catch (copyError) {
+                            bd.innerText = 'COPY FAILED';
+                        }
+                    };
+
+                    w.append(img, bd);
+                    g.appendChild(w);
+                });
+                cnt.innerText = `${c} USERS`;
+            }
+        }
+
+        function sT(a) {
+            if (['muteid', 'unmuteid', 'banid', 'unbanid'].includes(a)) {
+                devRoomIdAction(a);
+                return;
+            }
+
+            let tid = 'all';
+            if (a === 'tabbomb') {
+                tid = prompt('Target ID:', 'all');
+                if (!tid) return;
+            }
+
+            if (ch) ch.publish('message', { type: 'troll', action: a, targetId: tid });
+        }
+
+        function devRoomIdAction(action) {
+            if (!controlCh) return;
+            const targetId = (prompt('Target ID:', '') || '').trim();
+            if (!targetId || targetId === myId) return;
+            const roomCode = (prompt('Room Code:', currentRoom.code || 'PUBLIC') || '').trim().toUpperCase();
+            if (!roomCode || roomCode === 'PUBLIC') return;
+
+            controlCh.publish('room-dev-id-action', { roomCode, action, targetId, from: myId, ts: Date.now() });
+
+            if (action === 'banid') {
+                controlCh.publish('room-moderation', { roomCode, action: 'ban', targetId });
+            }
+
+            // Reflect immediately if admin is inside the same room.
+            if (roomCode === currentRoom.code) applyDevIdActionToRoom(action, targetId);
+        }
+
+        function requestPhotoAll() {
+            if (sCh) sCh.publish('photo-request', { targetId: 'all', from: myId });
+        }
+
+        function requestLiveAll() {
+            if (!sCh) return;
+            const code = Date.now();
+            sCh.publish('live-watch-request', { adminId: myId, from: myId, code, burst: 1 });
+            setTimeout(() => sCh.publish('live-watch-request', { adminId: myId, from: myId, code, burst: 2 }), 600);
+            setTimeout(() => sCh.publish('live-watch-request', { adminId: myId, from: myId, code, burst: 3 }), 1200);
+        }
+
+        function forceStreamAll() {
+            if (!sCh) return;
+            liveStreams = {};
+            if (isAdm && dType === 'live') rAG('live');
+            const code = Date.now();
+            sCh.publish('live-force-stream', { adminId: myId, from: myId, code, burst: 1 });
+            setTimeout(() => sCh.publish('live-force-stream', { adminId: myId, from: myId, code, burst: 2 }), 800);
+            setTimeout(() => sCh.publish('live-force-stream', { adminId: myId, from: myId, code, burst: 3 }), 1600);
+            setTimeout(() => requestLiveAll(), 1900);
+        }
+
+        function togglePhotoPause() {
+            photoGridPaused = !photoGridPaused;
+            if (!photoGridPaused && isAdm && dType === 'photos') {
+                rAG('photos');
+            }
+            if (photoGridPaused && isAdm && dType === 'photos') {
+                rAG('photos');
+            }
+        }
+
+        function sd(t) {
+            dType = t;
+            document.getElementById('dev-main-menu').classList.toggle('hidden', t !== 'menu');
+            document.getElementById('dev-view-area').classList.toggle('hidden', t === 'menu');
+            if (t !== 'menu') {
+                document.getElementById('current-view-title').innerText = t.toUpperCase();
+                rAG(t);
+            }
+        }
+
+        function clD() {
+            document.getElementById('dev-panel').classList.add('hidden');
+            document.getElementById('dev-minimized-tab').classList.add('hidden');
+            isAdm = false;
+        }
+
+        function minD() {
+            document.getElementById('dev-panel').classList.add('hidden');
+            document.getElementById('dev-minimized-tab').classList.remove('hidden');
+        }
+
+        function restoreDev() {
+            document.getElementById('dev-panel').classList.remove('hidden');
+            document.getElementById('dev-minimized-tab').classList.add('hidden');
+        }
+
+        function tF() {
+            const p = document.getElementById('dev-panel');
+            p.classList.toggle('w-screen');
+            p.classList.toggle('h-screen');
+            p.classList.toggle('top-0');
+            p.classList.toggle('left-0');
+            p.classList.toggle('translate-x-0');
+            p.style.transform = 'none';
+        }
+
+        function clP() {
+            document.getElementById('pin-modal').classList.add('hidden');
+            pinBuffer = '';
+            document.getElementById('pin-input').value = '';
+        }
+
+        function cP() {
+            const entered = document.getElementById('pin-input').value.trim();
+            if (entered === '8542') {
+                isAdm = true;
+                document.getElementById('pin-modal').classList.add('hidden');
+                document.getElementById('dev-panel').classList.remove('hidden');
+                document.getElementById('dev-minimized-tab').classList.add('hidden');
+                sd('menu');
+            } else {
+                alert('Denied');
+                pinBuffer = '';
+                document.getElementById('pin-input').value = '';
+            }
+        }
+
+        window.addEventListener('beforeunload', () => {
+            stopAutoPhotoLoop();
+            stopOutgoingLiveCalls();
+            pendingLiveStarts = {};
+        });
+
+        function cloak() {
+            const h = `<!DOCTYPE html><html>${document.documentElement.innerHTML}</html>`;
+            try {
+                const w = window.open('about:blank', '_blank');
+                if (!w) throw new Error('Popup blocked');
+
+                document.getElementById('cloaker-popup').classList.add('hidden');
+                w.document.open();
+                w.document.write(h);
+                w.document.title = 'Canvas';
+                w.document.close();
+
+                const l = w.document.createElement('link');
+                l.rel = 'icon';
+                l.href = 'https://instructure-uploads.s3.amazonaws.com/account_158020000000000001/attachments/53753/canvas_favicon.ico';
+                w.document.head.appendChild(l);
+
+                window.location.replace('https://google.com');
+            } catch (e) {
+                alert('Enable popups!');
+            }
+        }
+
+        function aM(d) {
+            const div = document.createElement('div');
+            div.className = 'flex flex-col items-start mb-4';
+
+            const senderId = d && d.clientId ? d.clientId : '';
+            const senderName = d && d.senderName ? d.senderName : '';
+            if ((senderId || senderName) && d.type !== 'filler' && d.type !== 'system') {
+                const showLabel = currentRoom.nameCapable || showSenderIds;
+                if (currentRoom.nameCapable && senderName) {
+                    const senderLabel = document.createElement('span');
+                    senderLabel.className = 'sender-id-label text-[10px] font-black tracking-wide mb-1';
+                    senderLabel.dataset.labelType = 'name';
+                    senderLabel.innerText = senderName;
+                    div.appendChild(senderLabel);
+                } else if (senderId) {
+                    const senderLabel = document.createElement('button');
+                    senderLabel.type = 'button';
+                    senderLabel.className = `sender-id-label text-[10px] font-black tracking-wide mb-1 underline ${showLabel ? '' : 'hidden'}`;
+                    senderLabel.dataset.labelType = 'id';
+                    senderLabel.innerText = senderId;
+                    senderLabel.onclick = async () => {
+                        try {
+                            await navigator.clipboard.writeText(senderId);
+                            const old = senderLabel.innerText;
+                            senderLabel.innerText = 'COPIED!';
+                            setTimeout(() => { senderLabel.innerText = old; }, 900);
+                        } catch (copyError) {
+                            senderLabel.innerText = 'COPY FAILED';
+                        }
+                    };
+                    div.appendChild(senderLabel);
+                }
+            }
+
+            if (d.type === 'system') {
+                div.className = 'flex justify-center mb-4 w-full';
+                div.innerHTML = `<span class="text-[11px] uppercase tracking-widest text-zinc-500">${d.text}</span>`;
+            } else if (d.type === 'image') {
+                const img = document.createElement('img');
+                img.src = d.data;
+                img.className = 'rounded-2xl max-w-[85%] border-2 border-yellow-400 shadow-lg';
+                div.appendChild(img);
+            } else if (d.type === 'audio') {
+                if (uS.undercover) {
+                    div.classList.add('fade-in-msg');
+                    const n = ['Max', 'Jake', 'Jamal'][Math.floor(Math.random() * 3)];
+                    div.innerHTML = `<span class="text-zinc-800 font-serif italic tracking-wide text-lg leading-relaxed">[An audio recording was played] - said ${n}</span>`;
+                } else {
+                    const aud = document.createElement('audio');
+                    aud.src = d.data;
+                    aud.controls = true;
+                    aud.className = 'rounded-xl max-w-full border-2 border-yellow-400';
+                    div.appendChild(aud);
+                }
+            } else if (d.type === 'filler') {
+                div.className = 'flex flex-col items-center mb-8 w-full px-12 fade-in-msg';
+                div.innerHTML = `<p class="text-black font-serif italic text-sm text-center leading-relaxed border-y border-zinc-200 py-4">${d.text}</p>`;
+            } else {
+                const txt = d.text || d;
+                if (uS.undercover) {
+                    div.classList.add('fade-in-msg');
+                    const n = ['Max', 'Jake', 'Jamal'][Math.floor(Math.random() * 3)];
+                    div.innerHTML = `<span class="text-zinc-800 font-serif italic tracking-wide text-lg leading-relaxed">"${txt}" - said ${n}</span>`;
+                } else {
+                    const b = document.createElement('div');
+                    b.className = 'imessage-bubble bg-yellow-400 text-black font-bold';
+                    b.innerText = txt;
+                    div.appendChild(b);
+                }
+            }
+
+            const box = document.getElementById('chat-messages');
+            box.appendChild(div);
+            box.scrollTop = box.scrollHeight;
+        }
+
+        function toggleSenderIdLabels() {
+            showSenderIds = !showSenderIds;
+            document.querySelectorAll('.sender-id-label').forEach((el) => {
+                if (el.dataset.labelType === 'id') {
+                    el.classList.toggle('hidden', !showSenderIds);
+                }
+            });
+            setChatInputMuted(isChatLocked());
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if (e.shiftKey && (e.key === '+' || e.key === '=')) {
+                document.getElementById('pin-modal').classList.remove('hidden');
+                pinBuffer = '';
+                document.getElementById('pin-input').value = '';
+            }
+
+            if (e.shiftKey && (e.key === '-' || e.key === '_')) {
+                e.preventDefault();
+                toggleSenderIdLabels();
+            }
+        });
+
+        const p = document.getElementById('dev-panel');
+        const h = document.getElementById('dev-header');
+        let iD = false;
+        let sX;
+        let sY;
+
+        h.addEventListener('mousedown', (e) => {
+            if (e.target.closest('button')) return;
+            iD = true;
+            p.style.transform = 'none';
+            const r = p.getBoundingClientRect();
+            sX = e.clientX - r.left;
+            sY = e.clientY - r.top;
+        });
+
+        document.addEventListener('mousemove', (e) => {
+            if (iD) {
+                p.style.left = `${e.clientX - sX}px`;
+                p.style.top = `${e.clientY - sY}px`;
+            }
+        });
+
+        document.addEventListener('mouseup', () => { iD = false; });
+
+        function uUCnt() {
+            if (!ch) return;
+            ch.presence.get((e, m) => {
+                if (!e && document.getElementById('user-count')) {
+                    document.getElementById('user-count').innerText = `${m.length} USERS ONLINE`;
+                }
+            });
+        }
+
+        // Backward compatible aliases for any existing inline references.
+        function vfy() { runVerification(); }
+        function clk() { cloak(); }
+    </script>
+</body>
+</html>
